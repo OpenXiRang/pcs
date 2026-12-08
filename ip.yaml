@@ -1,0 +1,66 @@
+name: pcs
+version: 0.1.0
+spec: '0.3'
+kind: ip
+lang: bsv
+identity:
+  slug: pcs-xirang-bsv
+  display_name: Multi-Protocol PCS Transceiver
+  summary: Multi-lane 8b/10b and 64b/66b PCS transceiver with comma alignment, scrambler, and optional PRBS BIST.
+  category: connectivity
+  subcategories:
+  - pcs
+  - serdes
+  ip_family: pcs
+  integration_profile:
+  - apb4-slave
+  maturity: simulated
+contract:
+  version: 1
+  ctrl:
+    shape: flat
+    aw: 8
+    dw: 32
+  irq:
+  - name: irq
+    kind: level
+params:
+  lanes:
+    type: int
+    default: 1
+    range: [1, 4]
+features:
+  mode:
+    type: choice
+    values: [8b10b, 64b66b]
+    default: 8b10b
+    desc: Line coding scheme
+  prbs:
+    type: bool
+    default: false
+    desc: Enable PRBS-7 generator and bit-error checker
+test:
+  unused:
+  - tx_data_wr
+  - tx_data_wr_val
+  - clr_wr
+  - clr_wr_val
+  extra:
+  - lanes: 2
+    mode: 64b66b
+    prbs: true
+  - lanes: 1
+    mode: 8b10b
+    prbs: true
+emit:
+- kind: bsv
+  package: Pcs
+  module: mkPcs
+  config_type: PcsCfg
+  interface: PcsIfc
+  ctrl: regs
+- kind: verilog-flat
+  bus: apb4
+deps:
+  hwcore: ^0.1
+  amba: ^0.1
