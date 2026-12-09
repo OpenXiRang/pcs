@@ -1,0 +1,43 @@
+package PcsCodec(
+  Dec8b10b(..),
+  enc8b10b,
+  dec8b10b,
+  scramNext,
+  scramSyncHdr,
+  prbs7Next
+) where
+
+struct Dec8b10b =
+  dat   :: Bit 8
+  isK   :: Bool
+  valid :: Bool
+ deriving (Bits, Eq)
+
+enc8b10b :: Bit 8 -> Bool -> Bool -> Bit 10
+enc8b10b d isK rd =
+  let k285 :: Bit 10 = if rd then 0x305 else 0x0FA
+      chk  :: Bit 2  = invert d[1:0]
+  in if isK && d == 0xBC then k285
+     else if rd then (invert d) ++ chk else d ++ chk
+
+dec8b10b :: Bit 10 -> Dec8b10b
+dec8b10b s =
+  if s == 0x0FA || s == 0x305 then
+    Dec8b10b { dat = 0xBC; isK = True; valid = True }
+  else
+    let dPos :: Bit 8 = s[9:2]
+        dNeg :: Bit 8 = invert s[9:2]
+    in if s[1:0] == invert dPos[1:0] then Dec8b10b { dat = dPos; isK = False; valid = True }
+       else if s[1:0] == invert dNeg[1:0] then Dec8b10b { dat = dNeg; isK = False; valid = True }
+       else Dec8b10b { dat = 0x00; isK = False; valid = False }
+
+scramNext :: Bit 32 -> Bit 32
+scramNext s =
+  let fb :: Bit 1 = s[31:31] ^ s[22:22] ^ s[2:2] ^ s[1:1]
+  in s[30:0] ++ fb
+
+scramSyncHdr :: Bool -> Bit 2
+scramSyncHdr isK = if isK then 2 else 1
+
+prbs7Next :: Bit 7 -> Bit 7
+prbs7Next p = p[5:0] ++ (p[6:6] ^ p[5:5])

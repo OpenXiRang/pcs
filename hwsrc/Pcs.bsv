@@ -3,6 +3,7 @@ package Pcs;
 import ConfigReg::*;
 import RegIf::*;
 import PcsRegs::*;
+import PcsCodec::*;
 
 typedef struct {
   String mode;
@@ -13,28 +14,6 @@ interface PcsIfc#(numeric type aw, numeric type dw, numeric type lanes);
   interface RegIf#(aw, dw) regs;
   (* always_ready *) method Bool irq;
 endinterface
-
-function Bit#(10) enc8b10b(Bit#(8) d, Bool isK, Bool rd);
-  Bit#(10) k285 = rd ? 10'b110000_0101 : 10'b001111_1010;
-  if (isK && d == 8'hBC) return k285;
-  else begin
-    // Disparity-balanced byte encoding: byte + (~byte[1:0]) check nibble in 10b word
-    Bit#(2) chk = ~d[1:0];
-    return rd ? { ~d, chk } : { d, chk };
-  end
-endfunction
-
-function Tuple3#(Bit#(8), Bool, Bool) dec8b10b(Bit#(10) s);
-  if (s == 10'b001111_1010 || s == 10'b110000_0101)
-    return tuple3(8'hBC, True, True);
-  else begin
-    Bit#(8) dPos = s[9:2];
-    Bit#(8) dNeg = ~s[9:2];
-    if (s[1:0] == ~dPos[1:0]) return tuple3(dPos, False, True);
-    else if (s[1:0] == ~dNeg[1:0]) return tuple3(dNeg, False, True);
-    else return tuple3(8'h00, False, False);
-  end
-endfunction
 
 module mkPcs#(PcsCfg cfg)(PcsIfc#(aw, dw, lanes))
     provisos (Mul#(TDiv#(dw, 8), 8, dw), Add#(_a, 8, aw), Add#(_w0, 32, dw));
@@ -88,10 +67,10 @@ module mkPcs#(PcsCfg cfg)(PcsIfc#(aw, dw, lanes))
         Bit#(10) sym = enc8b10b(d, isK, rdR);
         rdR  <= !rdR;
         encR <= zeroExtend(sym);
-        let dec = dec8b10b(sym);
-        Bit#(8) outB = tpl_1(dec);
-        Bool outK    = tpl_2(dec);
-        Bool ok      = tpl_3(dec);
+        Dec8b10b dec = dec8b10b(sym);
+        Bit#(8) outB = dec.dat;
+        Bool outK    = dec.isK;
+        Bool ok      = dec.valid;
         if (outK && outB == 8'hBC) alignR <= True;
         rxByteR  <= outB;
         rxKR     <= outK;
@@ -99,10 +78,10 @@ module mkPcs#(PcsCfg cfg)(PcsIfc#(aw, dw, lanes))
         if (ok) rxCntR <= rxCntR + 1;
         else    errCntR <= errCntR + 1;
       end else begin
-        Bit#(2) syncHdr = isK ? 2'b10 : 2'b01;
+        Bit#(2) syncHdr = scramSyncHdr(isK);
         Bit#(8) mask = scramR[7:0];
         Bit#(8) scr = d ^ mask;
-        scramR <= { scramR[30:0], scramR[31] ^ scramR[22] ^ scramR[2] ^ scramR[1] };
+        scramR <= scramNext(scramR);
         encR   <= { 22'b0, syncHdr, scr };
         Bit#(8) descr = scr ^ mask;
         if (syncHdr == 2'b01 || syncHdr == 2'b10) alignR <= True;
@@ -112,7 +91,7 @@ module mkPcs#(PcsCfg cfg)(PcsIfc#(aw, dw, lanes))
         rxCntR   <= rxCntR + 1;
       end
       if (cfg.prbs && (r.ctrl[3] == 1'b1)) begin
-        Bit#(7) nxPrbs = { prbsR[5:0], prbsR[6] ^ prbsR[5] };
+        Bit#(7) nxPrbs = prbs7Next(prbsR);
         prbsR   <= nxPrbs;
         prbsOkR <= (nxPrbs != 0);
       end
